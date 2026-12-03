@@ -1154,6 +1154,8 @@ tr.data-row:hover .drill-arrow { color:#2563eb; }
 <!-- ══════════════════════════════════════════
      PÁGINA: LANÇAMENTOS MANUAIS
 ══════════════════════════════════════════ -->
+<div class="page" id="page-vendas"></div>
+
 <div class="page" id="page-lancamentos">
   <div class="toolbar">
     <div class="toolbar-right" style="margin-left:0;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -1458,6 +1460,11 @@ let CFG = {
 // ═══════════════════════════════════════════
 // STORAGE
 // ═══════════════════════════════════════════
+// Links do redirecionador (aba Vendas) chegam como "<campanha>-<CÓDIGO 16 hex>-ponte--":
+// para o painel, o Sub_ID é só o nome da campanha.
+function _subIdBase(s) {
+  return String(s || '').replace(/-[0-9a-fA-F]{16}-ponte-*$/, '');
+}
 function salvar(chave, valor, syncServidor = true) {
   if (chave === 'dados') {
     // Dados são grandes demais para localStorage — só Supabase
@@ -4950,7 +4957,7 @@ function parsearCSV(txt, tipo, conta, nomeArquivo) {
       // Sub_id pode vir como 'Sub_id' (minúsculo) ou 'Sub_ID'
       let subid = (get(row,'Sub_id') || get(row,'Sub_ID') || get(row,'sub_id') || 'sem sub_id').toLowerCase().trim();
       // Limpa sufixo ---- igual ao parser de pedidos
-      subid = subid.replace(/----.*$/, '').replace(/-+$/, '').trim() || 'sem sub_id';
+      subid = _subIdBase(subid).replace(/----.*$/, '').replace(/-+$/, '').trim() || 'sem sub_id';
       // Agrega por data + HORA + subid para manter distribuição horária
       const horaKey = _horaClique !== null ? String(_horaClique).padStart(2,'0') : 'xx';
       const k = data + '|' + horaKey + '|' + subid;
@@ -5168,7 +5175,7 @@ async function buscarPedidosShopee(conta) {
         const venda   = order.items.reduce((s,i) => s + (Number(i.actualAmount)||0), 0);
         const canal   = (order.items[0]?.channelType || '').toLowerCase();
         const status  = STATUS_MAP[(order.orderStatus||'').toLowerCase()] || order.orderStatus;
-        let subid     = (node.utmContent||'').trim().replace(/^-+$/, '').replace(/----.*$/, '').trim();
+        let subid     = _subIdBase((node.utmContent||'').trim().replace(/^-+$/, '').replace(/----.*$/, '').trim());
         if (!subid && (canal.includes('shopee video') || canal.includes('shopeevideo') || canal.includes('shopee_video'))) {
           subid = 'shopee vídeo - ' + conta.nome.toLowerCase().replace(/^sv[\s-]+/i, '');
         }
@@ -6651,6 +6658,7 @@ let CFG_SHOPEE = carregar('cfg_shopee', []);
 
 let CFG_META = carregar('cfg_meta', []);
 const _navAbasPadrao = () => ([
+  { id:'vendas', label:'Vendas', icon:'🎯', desc:'Campanhas de Vendas com pixel: links da VPS, criar, pausar, orçamento e reteste.', visible:true, ordem:0.5 },
   { id:'campanhas', label:'Campanhas', icon:'🚀', desc:'Gerencia campanhas, orçamento e plataforma vigente.', visible:true, ordem:1 },
   { id:'pedidos', label:'Pedidos', icon:'📋', desc:'Mostra pedidos, status e comissões por plataforma.', visible:true, ordem:2 },
   { id:'meta-gmv', label:'Meta GMV', icon:'💲', desc:'Acompanha metas, bônus e acumulado da GMV.', visible:true, ordem:3 },
@@ -13578,5 +13586,6 @@ _carregarConfigServidor().then(carregouServidor => {
 
 
 </script>
+<script src="vendas.js"></script>
 </body>
 </html>
