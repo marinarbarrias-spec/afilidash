@@ -277,7 +277,10 @@
       if (slugs.length) {
         try {
           const { act } = contaMeta();
-          camps = await gTodos(act + '/campaigns', { fields: 'id,name,status,effective_status,objective', filtering: [{ field: 'name', operator: 'IN', value: slugs }] });
+          // A API não aceita filtrar 'name' com IN: busca as campanhas de Vendas e filtra aqui pelo nome exato.
+          const setSlugs = new Set(slugs);
+          const todas = await gTodos(act + '/campaigns', { fields: 'id,name,status,effective_status,objective', filtering: [{ field: 'objective', operator: 'IN', value: ['OUTCOME_SALES'] }] });
+          camps = todas.filter((c) => setSlugs.has(String(c.name || '').trim()));
           if (camps.length) {
             adsets = await gTodos(act + '/adsets', { fields: 'id,name,campaign_id,daily_budget,status,targeting', filtering: [{ field: 'campaign.id', operator: 'IN', value: camps.map((c) => c.id) }] });
             ins = await gTodos(act + '/insights', { level: 'campaign', fields: 'campaign_id,spend', date_preset: 'last_7d', filtering: [{ field: 'campaign.id', operator: 'IN', value: camps.map((c) => c.id) }] });
