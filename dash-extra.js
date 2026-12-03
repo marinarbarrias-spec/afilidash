@@ -121,12 +121,14 @@
     const ehTotal = !row || !row.Sub_ID || row.Sub_ID === 'TOTAL';
     if (fmt === 'dx_orc') {
       if (ehTotal) return '<td>—</td>';
+      if (!cfgCamp(row.Sub_ID).meta_campaign_id) return `<td style="text-align:right">${v ? brl(v) : '—'}</td>`;
       const s = esc2(low(row.Sub_ID));
       return `<td style="text-align:right;white-space:nowrap">${v ? brl(v) : '—'} <button onclick="event.stopPropagation();_dxOrcamento('${s}')" title="Mudar orçamento" style="border:none;background:none;cursor:pointer;font-size:11px;padding:0 2px">✏️</button></td>`;
     }
     if (fmt === 'dx_link') {
       if (ehTotal) return '<td></td>';
       const s = low(row.Sub_ID), url = produtosPorSubId()[s];
+      if (!url && !cfgCamp(s).meta_campaign_id && !cfgCamp(s).meta_ad_id) return '<td></td>'; // sem anúncio no Meta (orgânico, grupo, Shopee Vídeo)
       const abrir = url ? `<a href="${String(url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir produto" style="text-decoration:none;padding:1px 5px;border:1px solid var(--border);border-radius:4px;font-size:11px">↗</a>` : '';
       return `<td style="text-align:center;white-space:nowrap">${abrir} <button onclick="event.stopPropagation();_dxLink('${esc2(s)}')" title="${url ? 'Trocar' : 'Salvar'} link do produto" style="border:none;background:none;cursor:pointer;font-size:11px;opacity:${url ? '.6' : '1'}">${url ? '✏️' : '🔗'}</button></td>`;
     }
