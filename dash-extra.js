@@ -124,6 +124,12 @@
       const s = esc2(low(row.Sub_ID));
       return `<td style="text-align:right;white-space:nowrap">${v ? brl(v) : '—'} <button onclick="event.stopPropagation();_dxOrcamento('${s}')" title="Mudar orçamento" style="border:none;background:none;cursor:pointer;font-size:11px;padding:0 2px">✏️</button></td>`;
     }
+    if (fmt === 'dx_link') {
+      if (ehTotal) return '<td></td>';
+      const s = low(row.Sub_ID), url = produtosPorSubId()[s];
+      const abrir = url ? `<a href="${String(url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir produto" style="text-decoration:none;padding:1px 5px;border:1px solid var(--border);border-radius:4px;font-size:11px">↗</a>` : '';
+      return `<td style="text-align:center;white-space:nowrap">${abrir} <button onclick="event.stopPropagation();_dxLink('${esc2(s)}')" title="${url ? 'Trocar' : 'Salvar'} link do produto" style="border:none;background:none;cursor:pointer;font-size:11px;opacity:${url ? '.6' : '1'}">${url ? '✏️' : '🔗'}</button></td>`;
+    }
     if (fmt === 'dx_pct') return `<td style="text-align:right">${ehTotal || v == null ? '—' : Number(v).toFixed(1).replace('.', ',') + '%'}</td>`;
     if (fmt === 'dx_brl') return `<td style="text-align:right">${ehTotal || v == null ? '—' : brl(v)}</td>`;
     if (fmt === 'pausa' && !ehTotal) {
@@ -204,18 +210,42 @@
     let m = u.match(/product\/(\d+)\/(\d+)/) || u.match(/-i\.(\d+)\.(\d+)/) || u.match(/\/(\d{5,})\/(\d{5,})(?:[/?#]|$)/);
     return m ? { shop: m[1], item: m[2] } : null;
   }
+  // produto de cada campanha: o link que você salvou na coluna Link; nas de Vendas, o produto do redirecionador
   function produtosPorSubId() {
-    const cont = {};
-    for (const r of (typeof DADOS !== 'undefined' ? DADOS : [])) {
-      if (!r || !r.item_link || !r.Sub_ID) continue;
-      const s = low(r.Sub_ID), k = r.item_link;
-      (cont[s] = cont[s] || {})[k] = (cont[s][k] || 0) + 1;
-    }
     const out = {};
-    for (const s in cont) out[s] = Object.entries(cont[s]).sort((a, b) => b[1] - a[1])[0][0];
-    if (window._DX_produtosVps) for (const s in window._DX_produtosVps) out[s] = window._DX_produtosVps[s];
+    const cfgs = typeof CFG_CAMPANHAS !== 'undefined' ? CFG_CAMPANHAS : {};
+    for (const s in cfgs) if (cfgs[s] && (cfgs[s].produto_link_final || cfgs[s].produto_link)) out[low(s)] = cfgs[s].produto_link_final || cfgs[s].produto_link;
+    if (window._DX_produtosVps) for (const s in window._DX_produtosVps) if (!out[s]) out[s] = window._DX_produtosVps[s];
     return out;
   }
+  async function resolverLink(url) {
+    if (idsDoLink(url)) return url;
+    const j = await (await fetch('/.netlify/functions/resolver?url=' + encodeURIComponent(url))).json();
+    if (!j.final) throw new Error(j.erro || 'não consegui abrir o link');
+    return j.final;
+  }
+  window._dxLink = async (sid) => {
+    const s = low(sid), cfg = cfgCamp(s), atual = cfg.produto_link || (window._DX_produtosVps || {})[s] || '';
+    const txt = prompt(`Link do produto da Shopee anunciado em ${s}
+(serve para o botão ↗ e para avisar quando o produto ficar INDISPONÍVEL)`, atual);
+    if (txt == null) return;
+    const url = txt.trim();
+    if (typeof CFG_CAMPANHAS === 'undefined') return;
+    CFG_CAMPANHAS[s] = CFG_CAMPANHAS[s] || {};
+    if (!url) { delete CFG_CAMPANHAS[s].produto_link; delete CFG_CAMPANHAS[s].produto_link_final; }
+    else {
+      if (!/shopee\.com\.br/i.test(url)) return alert('Cole um link da Shopee (shopee.com.br ou s.shopee.com.br).');
+      try {
+        const final = await resolverLink(url);
+        if (!idsDoLink(final)) throw new Error('esse link não leva para a página de um produto');
+        CFG_CAMPANHAS[s].produto_link = url; CFG_CAMPANHAS[s].produto_link_final = final.split('?')[0];
+      } catch (e) { return alert('Não consegui ler esse link: ' + e.message); }
+    }
+    if (typeof salvar === 'function') salvar('cfg_campanhas', CFG_CAMPANHAS);
+    renderTable();
+    toast('✅ Link salvo para ' + s, 'ok');
+  };
+
   function contaShopee() {
     const l = (typeof CFG_SHOPEE !== 'undefined' ? CFG_SHOPEE : []).filter((c) => c.ativo && c.appId && c.secret);
     return l.find((c) => /marina/i.test(c.nome || '')) || l[0];
@@ -228,11 +258,10 @@
       window._DX_produtosVps = {};
       window.vdProdutosVps().then((m) => { window._DX_produtosVps = m || {}; }).catch(() => {});
     }
+    const ativas = (rows || []).filter((r) => /^(ACTIVE|ATIVO)$/i.test(String(r._status_camp || ''))); // só confere as campanhas ativas
     const mapa = produtosPorSubId();
     const fila = [];
-    for (const r of rows || []) {
-      const st = String(r._status_camp || '').toUpperCase();
-      if (st !== 'ACTIVE' && st !== 'ATIVO') continue; // só confere as campanhas ativas
+    for (const r of ativas) {
       const s = low(r.Sub_ID), ids = idsDoLink(mapa[s]);
       if (!ids) continue;
       const k = ids.shop + '.' + ids.item, c = DX.prod[k];

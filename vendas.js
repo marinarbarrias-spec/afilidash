@@ -131,15 +131,15 @@
 
 <div class="section">
   <div class="section-head">
-    <div class="section-title">🎯 Campanhas de Vendas</div>
-    <span class="section-sub">gasto e vendas dos últimos 7 dias · comissão = a que foi enviada ao pixel</span>
+    <div class="section-title">🎯 Links de Vendas (redirecionador)</div>
+    <span class="section-sub">gasto, comissão, ROAS, pausar e orçamento ficam no Dashboard → filtro Vendas</span>
     <button class="act-btn" onclick="vdAbrirNova()">＋ Nova campanha de Vendas</button>
     <button class="act-btn" onclick="vdCarregar()">↻ Atualizar</button>
   </div>
   <div class="tbl-wrap" style="max-height:none">
     <table><thead><tr>
-      <th>Campanha</th><th>Status</th><th>Orçamento/dia</th><th>Gasto 7d</th><th>Cliques anúncio 7d</th><th>Vendas 7d</th><th>Comissão 7d</th><th>ROAS 7d</th><th style="text-align:left">Ações</th>
-    </tr></thead><tbody id="vd-body"><tr><td colspan="9" class="empty">Abra a aba para carregar.</td></tr></tbody></table>
+      <th>Campanha</th><th>Status</th><th>Cliques anúncio 7d</th><th>Vendas enviadas ao pixel 7d</th><th style="text-align:left">Ações</th>
+    </tr></thead><tbody id="vd-body"><tr><td colspan="5" class="empty">Abra a aba para carregar.</td></tr></tbody></table>
   </div>
 </div>
 
@@ -265,7 +265,7 @@
   // ───────────────────────────── lista de campanhas
   window.vdCarregar = async () => {
     const body = $('vd-body');
-    body.innerHTML = '<tr><td colspan="9" class="empty">⏳ Carregando…</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty">⏳ Carregando…</td></tr>';
     try {
       const [links, resumo] = await Promise.all([vps('/api/links'), vps('/api/resumo?dias=7')]);
       const slugs = links.map((l) => l.slug);
@@ -299,25 +299,21 @@
       });
       render(erroMeta);
     } catch (err) {
-      body.innerHTML = `<tr><td colspan="9" class="empty vd-err">${e(err.message)}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" class="empty vd-err">${e(err.message)}</td></tr>`;
     }
   };
   function render(erroMeta) {
     const body = $('vd-body');
-    if (!LINHAS.length) { body.innerHTML = '<tr><td colspan="9" class="empty">Nenhuma campanha de Vendas ainda. Clique em “＋ Nova campanha de Vendas”.</td></tr>'; return; }
-    body.innerHTML = (erroMeta ? `<tr><td colspan="9" class="vd-err" style="text-align:left">Meta: ${e(erroMeta)}</td></tr>` : '') + LINHAS.map((r, i) => {
+    if (!LINHAS.length) { body.innerHTML = '<tr><td colspan="5" class="empty">Nenhuma campanha de Vendas ainda. Clique em “＋ Nova campanha de Vendas”.</td></tr>'; return; }
+    body.innerHTML = (erroMeta ? `<tr><td colspan="5" class="vd-err" style="text-align:left">Meta: ${e(erroMeta)}</td></tr>` : '') + LINHAS.map((r, i) => {
       const st = r.camp ? (r.camp.effective_status || r.camp.status) : null;
       const ativo = r.camp && r.camp.status === 'ACTIVE';
       const orc = r.adset && r.adset.daily_budget ? Number(r.adset.daily_budget) / 100 : null;
-      const roas = r.gasto > 0 ? (r.comissao / r.gasto).toFixed(2) : '—';
       return `<tr>
         <td><b>${e(r.link.slug)}</b>${r.link.rotulo ? '<div class="vd-muted">' + e(r.link.rotulo) + '</div>' : ''}${!r.link.ativo ? '<div class="vd-err" style="font-size:11px">link desativado</div>' : ''}</td>
         <td>${st ? `<span class="vd-tag ${ativo ? 'vd-on' : 'vd-off'}">${e(st)}</span>` : '<span class="vd-muted">sem campanha</span>'}</td>
-        <td>${orc != null ? brl(orc) : '—'}</td>
-        <td>${brl(r.gasto)}</td><td>${r.cliques}</td><td>${r.vendas}</td><td>${brl(r.comissao)}</td><td>${roas}</td>
+        <td>${r.cliques}</td><td>${r.vendas}</td>
         <td style="text-align:left">
-          ${r.camp ? `<button class="act-btn vd-mini" onclick="vdStatus(${i})">${ativo ? '⏸ Pausar' : '▶ Ativar'}</button>` : ''}
-          ${r.adset ? `<button class="act-btn vd-mini" onclick="vdOrcamento(${i})">💰 Orçamento</button>` : ''}
           ${r.camp ? `<button class="act-btn vd-mini" onclick="vdDuplicar(${i})">⧉ Duplicar p/ reteste</button>` : ''}
           <button class="act-btn vd-mini" onclick="vdTrocarProduto(${i})">🔁 Produto</button>
           <button class="act-btn vd-mini" onclick="vdCopiar(${i})">🔗 Link</button>
@@ -422,6 +418,20 @@
     el.classList.add('sel'); POST_SEL = el.dataset.id;
     $('vd-n-post-info').textContent = 'Post escolhido: ' + POST_SEL;
   };
+  // usados pelo Dashboard (dash-extra.js)
+  window.vdSlugsVps = async () => (await vps('/api/links')).map((l) => l.slug);
+  window.vdProdutosVps = async () => { const m = {}; for (const l of await vps('/api/links')) m[String(l.slug).toLowerCase()] = l.produto; return m; };
+  window.vdDuplicarSlug = async (slug) => {
+    try {
+      if (typeof showPage === 'function') showPage('vendas');
+      await window.vdCarregar();
+      const i = LINHAS.findIndex((x) => String(x.link.slug).toLowerCase() === String(slug).toLowerCase());
+      if (i < 0 || !LINHAS[i].camp) return false;
+      await window.vdDuplicar(i);
+      return true;
+    } catch (err) { return false; }
+  };
+
   window.vdDuplicar = async (i) => {
     const r = LINHAS[i];
     const base = r.link.slug.replace(/^v/, '');

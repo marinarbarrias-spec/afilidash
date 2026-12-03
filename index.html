@@ -383,6 +383,10 @@ tr.data-row:hover .drill-arrow { color:#2563eb; }
         <button class="filter-btn on"  id="sf-todos"      onclick="setStatusFiltro('todos',this)">Todos</button>
         <button class="filter-btn"     id="sf-ativo"      onclick="setStatusFiltro('ativo',this)">Ativos</button>
         <button class="filter-btn"     id="sf-desativado" onclick="setStatusFiltro('pausado',this)">Pausados</button>
+        <span style="width:1px;height:18px;background:var(--border);margin:0 2px"></span>
+        <button class="filter-btn on"  id="tf-todos"   onclick="setTipoFiltro('todos',this)">Tudo</button>
+        <button class="filter-btn"     id="tf-trafego" onclick="setTipoFiltro('trafego',this)">Tráfego</button>
+        <button class="filter-btn"     id="tf-vendas"  onclick="setTipoFiltro('vendas',this)">Vendas</button>
         <select class="op-sel" id="op-filter" onchange="renderTable()">
           <option value="">Todas operações</option>
         </select>
@@ -3537,21 +3541,25 @@ function renderKPIs(kpis, agregados, filtrados = [], kpisAnt = null) {
 const COLS = [
   { key:'Sub_ID',         label:'Campanha',      align:'left',  fmt:'subid_link' },
   { key:'_pausa',         label:'',              align:'center',fmt:'pausa' },
+  { key:'_link',          label:'Link',          align:'center',fmt:'dx_link' },
   { key:'_status_camp',   label:'Status',        align:'center',fmt:'status_camp' },
   { key:'Conta',          label:'Conta',         align:'left',  fmt:'txt_sm' },
   { key:'Operacao',       label:'Operação',      align:'left',  fmt:'op_badge' },
+  { key:'_orc',           label:'Orçamento',     align:'right', fmt:'dx_orc' },
   { key:'_gasto_total',   label:'Gasto Total',   align:'right', fmt:'brl' },
   { key:'Comissao',       label:'Comissão',      align:'right', fmt:'brl' },
   { key:'Resultado_Liq',  label:'Resultado',     align:'right', fmt:'brl_cor' },
   { key:'_lucro_badge',   label:'Status',        align:'center',fmt:'lucro_badge' },
   { key:'ROAS_Liq',       label:'ROAS Líq.',     align:'left',  fmt:'x_classif' },
   { key:'CPC_Meta',       label:'CPC',           align:'left',  fmt:'brl_arr' },
+  { key:'_ctr',           label:'CTR',           align:'right', fmt:'dx_pct' },
+  { key:'_cpm',           label:'CPM',           align:'right', fmt:'dx_brl' },
   { key:'CPP',            label:'CPP',           align:'right', fmt:'brl' },
   { key:'Com_PP',         label:'Com/Pedido',    align:'right', fmt:'brl' },
   { key:'Pedidos_Total',  label:'Pedidos',       align:'right', fmt:'n' },
   { key:'Compradores',    label:'PGTO',          align:'right', fmt:'n' },
   { key:'Venda_Direta',   label:'Direto',        align:'right', fmt:'n' },
-  { key:'Venda_Total',    label:'Venda Total',   align:'right', fmt:'brl_purple' },
+  { key:'Venda_Total',    label:'GMV',           align:'right', fmt:'brl_purple' },
   { key:'_gasto_x_gmv',   label:'Gasto×GMV',     align:'right', fmt:'pct_purple' },
   { key:'Cliques_Meta',   label:'Cl. Meta',      align:'right', fmt:'n' },
   { key:'Cliques_Shopee', label:'Cl. Plataforma',align:'right', fmt:'n' },
@@ -3658,6 +3666,7 @@ function renderTable(rowsBase = null) {
   // Agrega TUDO primeiro (com operações resolvidas), depois filtra
   const todosAgregados = rowsBase || _dashboardObterBase().agregados;
   _dashRowsBaseAtual = todosAgregados;
+  if (typeof _dxEnriquecer === 'function') _dxEnriquecer(todosAgregados);
 
   // Popula filtro de operação com ops reais pós-resolução
   const ops = [...new Set(todosAgregados.map(r => r.Operacao).filter(Boolean))].sort();
@@ -3670,6 +3679,7 @@ function renderTable(rowsBase = null) {
   let rows = todosAgregados.filter(r => {
     if (search && !(r.Sub_ID||'').toLowerCase().includes(search)) return false;
     if (opFilt && r.Operacao !== opFilt) return false;
+    if (typeof _dxFiltroTipo === 'function' && !_dxFiltroTipo(r)) return false;
     // Filtro status campanha
     if (statusFiltro === 'ativo') {
       const st = (r._status_camp||'').toUpperCase();
@@ -3727,7 +3737,7 @@ function renderTable(rowsBase = null) {
     const _alertaIcon = _alertaManualDash ? '<span style="color:#dc2626;font-size:10px;margin-left:3px">⚠️</span>' : '';
     const mainRow = `<tr class="data-row" data-sid="${safeId}" onclick="_dashToggleSelecionada(this)" style="${_alertaBg}">${
       COLS.map(col => {
-        if (col.key === 'Sub_ID') return `<td style="text-align:left;${_alertaBg}"><span class="sub-id-link" onclick="event.stopPropagation();toggleDrill('${sid}',this.closest('tr'))" style="display:flex;align-items:center;gap:4px;cursor:pointer;"><span class="drill-arrow" id="arr-${safeId}">▶</span>${r.Sub_ID||'—'}<button onclick="event.stopPropagation();navigator.clipboard.writeText('${(r.Sub_ID||'').replace(/'/g,"\'")}').then(()=>toast('✓ Copiado!','ok'))" title="Copiar nome" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;border:1px solid var(--border);background:var(--bg2);color:var(--muted);cursor:pointer;font-size:10px;flex-shrink:0;opacity:.7;line-height:1">📋</button>${_alertaIcon}</span></td>`;
+        if (col.key === 'Sub_ID') return `<td style="text-align:left;${_alertaBg}"><span class="sub-id-link" onclick="event.stopPropagation();toggleDrill('${sid}',this.closest('tr'))" style="display:flex;align-items:center;gap:4px;cursor:pointer;"><span class="drill-arrow" id="arr-${safeId}">▶</span>${r.Sub_ID||'—'}<button onclick="event.stopPropagation();navigator.clipboard.writeText('${(r.Sub_ID||'').replace(/'/g,"\'")}').then(()=>toast('✓ Copiado!','ok'))" title="Copiar nome" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;border:1px solid var(--border);background:var(--bg2);color:var(--muted);cursor:pointer;font-size:10px;flex-shrink:0;opacity:.7;line-height:1">📋</button>${_alertaIcon}${typeof _dxBadge === 'function' ? _dxBadge(r) : ''}</span></td>`;
         return fmtCell(r[col.key], col.fmt, r);
       }).join('')
     }</tr>`;
@@ -13587,5 +13597,6 @@ _carregarConfigServidor().then(carregouServidor => {
 
 </script>
 <script src="vendas.js"></script>
+<script src="dash-extra.js"></script>
 </body>
 </html>
