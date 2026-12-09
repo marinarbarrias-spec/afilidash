@@ -166,7 +166,13 @@
     <button class="act-btn" onclick="vdCarregarPosts()">📸 Carregar posts do Instagram</button>
     <span class="vd-muted" id="vd-n-post-info">Nenhum post escolhido.</span>
   </div>
+  <div id="vd-posts-busca-box" style="display:none;gap:6px;align-items:center;padding:0 16px 10px;flex-wrap:wrap">
+    <input id="vd-post-busca" placeholder="Buscar pela legenda ou colar o link do Reel" style="flex:1;min-width:220px" oninput="vdFiltrarPosts()" onkeydown="if(event.key==='Enter')vdBuscarTodos()">
+    <button class="act-btn" onclick="vdBuscarTodos()">🔎 Buscar em todos os posts</button>
+    <span class="vd-muted" id="vd-posts-cont"></span>
+  </div>
   <div class="vd-posts" id="vd-posts"></div>
+  <div style="padding:0 16px 12px"><button class="act-btn" id="vd-posts-mais" style="display:none" onclick="vdMaisPosts()">⬇ Carregar mais posts</button></div>
   <div class="vd-acoes" style="align-items:center">
     <label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:500;font-size:12px;color:var(--text)"><input type="checkbox" id="vd-n-estoque" style="width:auto"> Abri a página do produto e ele <b>está à venda</b> (não esgotado / não "não listado")</label>
     <a class="act-btn" id="vd-n-abrir" target="_blank" rel="noopener" onclick="return vdAbrirProduto(this)">🔗 Abrir produto</a>
@@ -398,20 +404,63 @@
     if (!p) { alert('Cole o link do produto primeiro.'); return false; }
     a.href = /^https?:\/\//.test(p) ? p : 'https://' + p; return true;
   };
+  let POSTS = [], POSTS_NEXT = null;
+  const CAMPOS_POST = 'id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp';
+  function postHtml(m) {
+    const img = m.thumbnail_url || m.media_url || '';
+    const data = (m.timestamp || '').slice(0, 10).split('-').reverse().join('/');
+    return `<div class="vd-post ${m.id === POST_SEL ? 'sel' : ''}" data-id="${e(m.id)}" title="${e((m.caption || '').slice(0, 200))}" onclick="vdEscolherPost(this)">
+      ${img ? `<img src="${e(img)}" loading="lazy" alt="">` : '<div style="aspect-ratio:9/16"></div>'}
+      <div style="padding:3px 5px">${e(data)} · ${e(m.media_product_type || m.media_type || '')}</div></div>`;
+  }
+  function termoBusca() { return String(($('vd-post-busca') || {}).value || '').trim(); }
+  function combina(m, t) {
+    if (!t) return true;
+    const sc = t.match(/instagram\.com\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+    if (sc) return String(m.permalink || '').includes('/' + sc[1]);
+    const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return norm(t).split(/\s+/).every((w) => norm(m.caption).includes(w));
+  }
+  function desenharPosts() {
+    const t = termoBusca();
+    const lista = POSTS.filter((m) => combina(m, t));
+    $('vd-posts').innerHTML = lista.map(postHtml).join('') || `<div class="vd-muted">${t ? 'Nenhum post com essa busca entre os ' + POSTS.length + ' carregados. Clique em "Buscar em todos os posts".' : 'Nenhum post encontrado.'}</div>`;
+    $('vd-posts-mais').style.display = POSTS_NEXT ? '' : 'none';
+    $('vd-posts-busca-box').style.display = 'flex';
+    $('vd-posts-cont').textContent = `${POSTS.length} posts carregados${POSTS_NEXT ? '' : ' (todos)'}`;
+  }
+  async function proximaPagina() {
+    const r = await fetch(POSTS_NEXT); const j = await r.json();
+    if (j.error) throw new Error(j.error.message);
+    POSTS = POSTS.concat(j.data || []); POSTS_NEXT = j.paging && j.paging.next ? j.paging.next : null;
+  }
   window.vdCarregarPosts = async () => {
     const box = $('vd-posts');
     box.innerHTML = '<div class="vd-muted">⏳ Carregando posts…</div>';
     try {
       if (!VCFG.igId) throw new Error('Escolha a página/Instagram em Configurar Vendas.');
-      const j = await gGet(VCFG.igId + '/media', { fields: 'id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp', limit: '30' });
-      box.innerHTML = (j.data || []).map((m) => {
-        const img = m.thumbnail_url || m.media_url || '';
-        const data = (m.timestamp || '').slice(0, 10).split('-').reverse().join('/');
-        return `<div class="vd-post ${m.id === POST_SEL ? 'sel' : ''}" data-id="${e(m.id)}" title="${e((m.caption || '').slice(0, 200))}" onclick="vdEscolherPost(this)">
-          ${img ? `<img src="${e(img)}" loading="lazy" alt="">` : '<div style="aspect-ratio:9/16"></div>'}
-          <div style="padding:3px 5px">${e(data)} · ${e(m.media_product_type || m.media_type || '')}</div></div>`;
-      }).join('') || '<div class="vd-muted">Nenhum post encontrado.</div>';
+      const j = await gGet(VCFG.igId + '/media', { fields: CAMPOS_POST, limit: '50' });
+      POSTS = j.data || []; POSTS_NEXT = j.paging && j.paging.next ? j.paging.next : null;
+      desenharPosts();
     } catch (err) { box.innerHTML = `<div class="vd-err">${e(err.message)}</div>`; }
+  };
+  window.vdMaisPosts = async () => {
+    if (!POSTS_NEXT) return;
+    const b = $('vd-posts-mais'); b.disabled = true; b.textContent = '⏳ Carregando…';
+    try { await proximaPagina(); desenharPosts(); }
+    catch (err) { avisar('Não consegui carregar mais posts: ' + err.message, 'warn'); }
+    finally { b.disabled = false; b.textContent = '⬇ Carregar mais posts'; }
+  };
+  window.vdFiltrarPosts = () => { if (POSTS.length) desenharPosts(); };
+  window.vdBuscarTodos = async () => {
+    if (!POSTS.length) await window.vdCarregarPosts();
+    const t = termoBusca();
+    $('vd-posts-cont').textContent = '⏳ Procurando…';
+    try {
+      for (let i = 0; i < 40 && POSTS_NEXT && !(t && POSTS.some((m) => combina(m, t))); i++) { await proximaPagina(); $('vd-posts-cont').textContent = `⏳ Procurando… ${POSTS.length} posts lidos`; }
+      if (!t) while (POSTS_NEXT) await proximaPagina();
+    } catch (err) { avisar('Erro ao buscar posts: ' + err.message, 'warn'); }
+    desenharPosts();
   };
   window.vdEscolherPost = (el) => {
     document.querySelectorAll('#vd-posts .vd-post').forEach((x) => x.classList.remove('sel'));
