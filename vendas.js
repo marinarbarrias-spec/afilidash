@@ -510,7 +510,9 @@
     delete t.facebook_positions; delete t.instagram_positions; delete t.audience_network_positions; delete t.messenger_positions; delete t.threads_positions;
     delete t.device_platforms;
     t.publisher_platforms = ['facebook', 'instagram'];
-    t.targeting_automation = { advantage_audience: 0 };
+    // igual ao que o Gerenciador grava com "Limitar mais o alcance": Advantage+ de público desligado,
+    // com idade/gênero como ajuste individual (o Meta exige isso para aceitar a faixa de idade)
+    t.targeting_automation = { advantage_audience: 0, individual_setting: { age: 1, gender: 1 } };
     return t;
   }
 
@@ -539,7 +541,13 @@
       // 1) VPS: link do redirecionador
       const existe = await vps('/api/links/' + slug).catch(() => null);
       if (existe && !soValidar && !confirm(`O link ${slug} já existe na VPS (produto: ${existe.produto}).\nOK = usar esse link existente`)) return L('Cancelado.');
-      if (existe) { link = existe; L('✓ Link da VPS já existe: ' + link.link_do_anuncio); }
+      if (existe) {
+        link = existe; L('✓ Link da VPS já existe: ' + link.link_do_anuncio);
+        if (!soValidar && (existe.ativo === 0 || existe.ativo === false)) {
+          await vps('/api/links/' + slug + '/ativo', { method: 'POST', body: { ativo: true } });
+          L('✓ Link reativado na VPS');
+        }
+      }
       else {
         link = await vps('/api/links' + (soValidar ? '?validar=1' : ''), { method: 'POST', body: { slug, produto, rotulo: DUPLICANDO ? 'reteste de ' + DUPLICANDO.origem : '' } });
         criouLink = !soValidar;
